@@ -1,12 +1,31 @@
 {
   "name": "Le Prénom, la prune",
   "short_name": "La Prune",
-  "start_url": "./",
+  "start_url": "/theatre-noel/",
   "display": "standalone",
   "background_color": "#5a2550",
   "theme_color": "#5a2550",
   "icons": [
-    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
-  ]
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "/theatre-noel/",
+  "scope": "/theatre-noel/",
+  "lang": "fr"
 }
