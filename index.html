@@ -47,6 +47,20 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--hl);outline-offset:
 .me .n{font-weight:700;color:#7a5a00;flex:none;min-width:1.6em}
 .me b{font-weight:700}
 .cut{text-align:center;color:var(--soft);font-size:13px;border-top:2px dashed var(--line);margin:18px 0;padding-top:6px}
+.panel{background:var(--prune2);border-radius:14px;padding:12px;margin-bottom:12px;display:grid;gap:10px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.row .lab{font:600 13px Inter,sans-serif;color:var(--soft);min-width:5.5em}
+.seg{display:flex;flex:1;min-width:0;border:1.5px solid var(--prune);border-radius:12px;overflow:hidden}
+.seg button{flex:1;border:0;background:transparent;color:var(--ink);font:600 14px Inter,sans-serif;min-height:44px;padding:0 6px;cursor:pointer}
+.seg button+button{border-left:1.5px solid var(--prune)}
+.seg button.on{background:var(--prune);color:#fff}
+.panel select{flex:1}
+.gap{display:inline-block;min-width:2.2em;border-bottom:2px solid currentColor;margin:0 2px;opacity:.6}
+.scene-h{font:700 15px Inter,sans-serif;color:var(--prune);margin:22px 0 8px;padding-top:10px;border-top:2px solid var(--line)}
+.scene-h small{font-weight:600;color:var(--soft);margin-left:6px}
+.banner{background:var(--ok);color:#fff;border-radius:14px;padding:14px;text-align:center;font-weight:600}
+.banner button{margin-top:8px;border:0;border-radius:10px;background:#fff;color:var(--ok);font:700 15px Inter,sans-serif;min-height:44px;padding:0 16px;cursor:pointer}
+.empty{text-align:center;padding:30px 16px;color:var(--soft)}
 .card{background:var(--prune2);border-radius:18px;padding:18px;min-height:360px;display:flex;flex-direction:column;gap:14px}
 .cue-l{font-size:13px;color:var(--soft);font-weight:600}
 .cue{font-size:18px;line-height:1.45}
@@ -89,8 +103,7 @@ select{font:16px Inter,sans-serif;min-height:44px;border-radius:10px;border:1.5p
   <div class="prog"><span id="ptxt">0 / 34 sues</span><span id="pscope"></span></div>
   <nav>
     <a href="#lecture" id="t-lecture">Lecture</a>
-    <a href="#entrainement" id="t-entrainement">Cartes</a>
-    <a href="#lettres" id="t-lettres">Lettres</a>
+    <a href="#reviser" id="t-reviser">Réviser</a>
     <a href="#repetition" id="t-repetition">À 5</a>
   </nav>
 </header>
@@ -120,8 +133,17 @@ DATA.forEach((e, i) => {
 });
 
 const HASCUT = DATA.some(e => e.t === "sep");
+const SCENES = [
+  { t: "La pince", at: null },
+  { t: "Le surnom", at: "C’est quoi mon surnom" },
+  { t: "Les clichés", at: "Une reine… Une queen" },
+  { t: "Le mystère", at: "(ironique) Écoute" },
+  { t: "La révélation", at: "Ça suffit maintenant, Claude" }
+];
+{ let s = 0; DATA.forEach(e => { const nx = SCENES[s + 1]; if (nx && e.x && e.x.startsWith(nx.at)) s++; e.sc = s; }); }
+SCENES.forEach((sc, i) => { sc.mine = mine.filter(e => e.sc === i); });
 const S = (() => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (_) { return {}; } })();
-S.score = S.score || {}; S.scope = HASCUT ? (S.scope || "all") : "all"; S.order = S.order || "ordre"; S.z = S.z || 1; S.cuesOnly = !!S.cuesOnly;
+S.score = S.score || {}; S.scope = HASCUT ? (S.scope || "all") : "all"; S.order = S.order || "ordre"; S.z = S.z || 1; S.cuesOnly = !!S.cuesOnly; S.what = S.what || "all"; S.how = S.how || "full"; S.lvl = S.lvl || 1;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} };
 
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -134,14 +156,19 @@ const initials = s => s.replace(/\([^)]*\)/g, "").trim().split(/\s+/).map(w => {
   return pre + f + (ap >= 0 ? rest.slice(0, ap + 1) + rest.charAt(ap + 1) : "") + post;
 }).join(" ");
 
-const pool = () => mine.filter(e => S.scope === "all" || e.p === 2);
 const known = e => S.score[e.k] && S.score[e.k].last === 1;
+const weak = e => S.score[e.k] && S.score[e.k].last === 0;
+const pool = () => mine.filter(e => S.what === "all" ? true : S.what === "weak" ? weak(e) : e.sc === +S.what.slice(1));
+const holes = (s, lvl) => { let i = 0; return esc(s.replace(/\([^)]*\)/g, "").trim()).split(/\s+/).map(w => {
+  const word = /[\p{L}\p{N}]{2,}/u.test(w); if (!word) return w; i++;
+  const hide = lvl === 3 || (lvl === 2 ? i % 3 !== 1 : i % 3 === 2);
+  return hide ? `<span class="gap" style="min-width:${Math.min(6, w.length) * .55}em"></span>` : w; }).join(" "); };
 
 function progress() {
-  const p = pool(), n = p.filter(known).length;
+  const p = mine, n = p.filter(known).length;
   document.getElementById("pbar").style.width = (p.length ? n / p.length * 100 : 0) + "%";
   document.getElementById("ptxt").textContent = `${ME} · ${n} / ${p.length} sues`;
-  document.getElementById("pscope").textContent = S.scope === "all" ? "Pièce entière" : "Après le trait";
+  const w = mine.filter(weak).length; document.getElementById("pscope").textContent = w ? `${w} point${w > 1 ? "s" : ""} faible${w > 1 ? "s" : ""}` : "";
 }
 
 let view = "lecture", cur = null, shown = false, queue = [];
@@ -155,7 +182,10 @@ function scopeChips() {
 function renderLecture() {
   const rows = [];
   let lastShown = -1;
+  let lastSc = -1;
   DATA.forEach((e, i) => {
+    if (e.sc !== undefined && e.sc !== lastSc) { lastSc = e.sc; const sc = SCENES[e.sc];
+      rows.push(`<p class="scene-h">Scène ${e.sc + 1} · ${sc.t}<small>${sc.mine.filter(known).length}/${sc.mine.length} sues</small></p>`); }
     if (S.scope === "p2" && e.t !== "sep" && e.p === 1) return;
     if (e.t === "sep") { if (S.scope === "all") rows.push(`<div class="cut">coupure possible ici</div>`); return; }
     if (e.t === "rep" && e.n === ME) {
@@ -195,31 +225,59 @@ function nextCard() {
   shown = false;
 }
 
-function renderCard(letters) {
+function reviserPanel() {
+  const nW = mine.filter(weak).length;
+  const sopt = SCENES.map((s, i) => `<option value="s${i}">Scène ${i + 1} · ${s.t} (${s.mine.filter(known).length}/${s.mine.length})</option>`).join("");
+  const seg = (k, items) => `<div class="seg">${items.map(([v, l]) => `<button class="${String(S[k]) === String(v) ? "on" : ""}" data-set="${k}" data-v="${v}">${l}</button>`).join("")}</div>`;
+  return `<div class="panel">
+    <div class="row"><span class="lab">Quoi</span><select id="what" aria-label="Quoi réviser">
+      <option value="all">Toute la pièce (${mine.filter(known).length}/${mine.length})</option>
+      <option value="weak">Mes points faibles (${nW})</option>${sopt}</select></div>
+    <div class="row"><span class="lab">Comment</span>${seg("how", [["full", "Entière"], ["lettres", "1res lettres"], ["trous", "À trous"]])}</div>
+    ${S.how === "trous" ? `<div class="row"><span class="lab">Trous</span>${seg("lvl", [[1, "Léger"], [2, "Moyen"], [3, "Tout"]])}</div>` : ""}
+    <div class="row"><span class="lab">Ordre</span>${seg("order", [["ordre", "Dans l'ordre"], ["mix", "Mélangé"]])}</div>
+  </div>`;
+}
+function bindPanel() {
+  const w = document.getElementById("what"); w.value = S.what;
+  w.onchange = () => { S.what = w.value; save(); cur = null; shown = false; render(); };
+  document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => {
+    const k = b.dataset.set; S[k] = k === "lvl" ? +b.dataset.v : b.dataset.v; save(); shown = false; render(); });
+}
+function renderCard() {
   const p = pool();
+  const dock = document.getElementById("dock");
+  if (!p.length) {
+    document.getElementById("main").innerHTML = reviserPanel() + `<div class="empty">${S.what === "weak"
+      ? "Aucun point faible pour l'instant 🎉<br>Les répliques notées « Pas su » viendront se ranger ici."
+      : "Aucune réplique ici."}</div>`;
+    dock.style.display = "none"; bindPanel(); return;
+  }
   if (!cur || !p.includes(cur)) { cur = null; nextCard(); }
   const e = cur;
+  const scDone = S.what.startsWith("s") && p.every(known);
   const cue = e.cue ? `${tag(e.cue.n)} : ${fmt(e.cue.x)}` : `<i>Début de la pièce</i>`;
   const d = e.cdid.length ? `<span class="d">${e.cdid.map(fmt).join(" ")}</span>` : "";
   const ans = shown ? `<div class="ans show" id="ans">${fmt(e.x)}</div>`
-    : letters ? `<div class="ans init" id="ans">${esc(initials(e.x))}</div>`
+    : S.how === "lettres" ? `<div class="ans init" id="ans">${esc(initials(e.x))}</div>`
+    : S.how === "trous" ? `<div class="ans init" id="ans" style="font-weight:500;text-align:left;justify-content:flex-start">${holes(e.x, S.lvl)}</div>`
     : `<div class="ans" id="ans">Dis ta réplique à voix haute,<br>puis touche ici</div>`;
-  const s = S.score[e.k];
-  document.getElementById("main").innerHTML = `
-    <div class="opts">${scopeChips()}
-      <button class="chip ${S.order === "ordre" ? "on" : ""}" data-order="ordre">Dans l'ordre</button>
-      <button class="chip ${S.order === "mix" ? "on" : ""}" data-order="mix">Mélangé (ratées d'abord)</button>
-    </div>
+  const s = S.score[e.k], sc = SCENES[e.sc];
+  const nextSc = +S.what.slice(1) + 1;
+  document.getElementById("main").innerHTML = reviserPanel() + `
+    ${scDone ? `<div class="banner">Scène « ${SCENES[+S.what.slice(1)].t} » maîtrisée ! ${nextSc < SCENES.length ? `<br><button id="nextsc">Passer à « ${SCENES[nextSc].t} »</button>` : "<br>Toute la pièce est faite, bravo !"}</div>` : ""}
     <div class="card">
       <div class="cue-l">On te dit…</div>
       <div class="cue">${cue}${d}</div>
-      <div class="cue-l">Tu réponds${letters && !shown ? " (premières lettres)" : ""}</div>
+      <div class="cue-l">Tu réponds</div>
       ${ans}
-      <div class="meta"><span>Réplique ${e.k} / ${mine.length}${e.p === 2 ? "" : " · avant le trait"}</span>
+      <div class="meta"><span>Réplique ${e.k} / ${mine.length} · ${sc.t}</span>
         <span>${s ? `${s.ok || 0} ✓ · ${s.ko || 0} ✗` : "jamais testée"}</span></div>
     </div>
     <button class="link" id="reset">Remettre la progression à zéro</button>`;
-  const dock = document.getElementById("dock"); dock.style.display = "flex";
+  bindPanel();
+  if (scDone && nextSc < SCENES.length) document.getElementById("nextsc").onclick = () => { S.what = "s" + nextSc; save(); cur = null; render(); };
+  dock.style.display = "flex";
   dock.innerHTML = shown
     ? `<button class="b-ko" id="ko">Pas su</button><button class="b-ok" id="ok">Su</button>`
     : `<button class="b-go" id="rev">Voir la réponse</button>`;
@@ -256,6 +314,7 @@ const R = { pos: 0, playing: false, waiting: false, judge: false, reveal: false,
 S.readDid = S.readDid ?? false; S.rStart = S.rStart || "0"; S.speed = S.speed || 1.5;
 const startIdx = () => {
   if (S.rStart === "p2") return DATA.findIndex(e => e.t === "sep") + 1;
+  if (/^s\d$/.test(S.rStart)) return Math.max(0, DATA.findIndex(e => e.sc === +S.rStart.slice(1)));
   if (S.rStart.startsWith("k")) { const k = +S.rStart.slice(1); const i = DATA.indexOf(mine[k - 1]); let j = i - 1; while (j > 0 && DATA[j].t !== "rep") j--; return Math.max(0, j); }
   return 0;
 };
@@ -307,7 +366,8 @@ function renderRepet() {
   else if (e.n === ME && R.judge) now = `<div class="now mine big"><span class="who">TA RÉPLIQUE ${e.k} · c'était ça ?</span>${fmt(e.x)}</div>`;
   else if (e.n === ME) now = `<div class="now mine"><span class="who">À TOI · réplique ${e.k}</span>${R.reveal ? `<span class="hint">${esc(initials(e.x))}</span>` : `<span class="hidden">${fmt(e.x)}</span>`}</div>`;
   else now = `<div class="now" style="border-left-color:${COL[e.n]}"><span class="who" style="color:${COL[e.n]}">${R.speaking ? '<span class="speak"></span>' : ""}${e.n.toUpperCase()}</span>${fmt(e.x)}</div>`;
-  const opts = [`<option value="0">Depuis le début</option>`].concat(HASCUT ? [`<option value="p2">Depuis le trait</option>`] : [])
+  const opts = [`<option value="0">Depuis le début</option>`]
+    .concat(SCENES.slice(1).map((s, i) => `<option value="s${i + 1}">Scène ${i + 2} · ${s.t}</option>`))
     .concat(mine.map(m => `<option value="k${m.k}">Avant ma réplique ${m.k} : ${esc(m.x.replace(/\([^)]*\)/g, "").slice(0, 28))}…</option>`)).join("");
   const speeds = [1, 1.25, 1.5, 1.75];
   document.getElementById("main").innerHTML = `
@@ -349,17 +409,18 @@ function renderRepet() {
 }
 
 function render() {
-  for (const v of ["lecture", "entrainement", "lettres", "repetition"]) document.getElementById("t-" + v).classList.toggle("on", v === view);
+  for (const v of ["lecture", "reviser", "repetition"]) document.getElementById("t-" + v).classList.toggle("on", v === view);
   if (view !== "repetition") { stopSpeech(); R.playing = false; R.waiting = false; }
-  if (view === "lecture") renderLecture(); else if (view === "repetition") renderRepet(); else renderCard(view === "lettres");
+  if (view === "lecture") renderLecture(); else if (view === "repetition") renderRepet(); else renderCard();
   document.querySelectorAll("[data-scope]").forEach(b => b.onclick = () => { S.scope = b.dataset.scope; save(); cur = null; render(); });
   document.querySelectorAll("[data-order]").forEach(b => b.onclick = () => { S.order = b.dataset.order; save(); render(); });
   progress();
 }
 
 function route() {
-  const h = location.hash.slice(1);
-  const nv = ["lecture", "entrainement", "lettres", "repetition"].includes(h) ? h : "lecture";
+  let h = location.hash.slice(1);
+  if (h === "entrainement" || h === "lettres") h = "reviser";
+  const nv = ["lecture", "reviser", "repetition"].includes(h) ? h : "lecture";
   if (nv !== view) shown = false;
   view = nv; render(); window.scrollTo(0, 0);
 }
