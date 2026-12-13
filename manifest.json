@@ -1,6 +1,6 @@
 {
-  "name": "Le Prénom, la prune",
-  "short_name": "La Prune",
+  "name": "Le Prénom",
+  "short_name": "Le Prénom",
   "start_url": "/theatre-noel/",
   "display": "standalone",
   "background_color": "#5a2550",
