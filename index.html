@@ -250,7 +250,7 @@ function reviserPanel() {
     const g = S.g, sc = SCENES[g.sc];
     const st = sc ? `<b>Scène ${g.sc + 1}/${SCENES.length} · ${sc.t}</b><br>Étape ${g.st + 1}/3 : trous ${STG[g.st].toLowerCase()} · ${g.ok.length}/${sc.mine.length} réussies`
                   : `<b>Dernière ligne droite</b><br>Tes points faibles (${nW})`;
-    return `<div class="panel">${modeRow}<div class="row" style="font-size:14px;line-height:1.45">${st}</div>
+    return `<div class="panel">${modeRow}<div style="font-size:15px;line-height:1.5">${st}</div>
       <div class="row"><button class="link" id="greset" style="min-height:32px">Recommencer le parcours</button></div></div>`;
   }
   return `<div class="panel">${modeRow}
