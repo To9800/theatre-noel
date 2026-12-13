@@ -65,6 +65,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--hl);outline-offset:
 .cue-l{font-size:13px;color:var(--soft);font-weight:600}
 .cue{font-size:18px;line-height:1.45}
 .cue .d{display:block;font-style:italic;color:var(--soft);font-size:15px;margin-top:6px}
+.ans>span{display:block;width:100%}
 .ans{border-radius:12px;padding:16px;font-size:20px;line-height:1.4;min-height:110px;display:flex;align-items:center;justify-content:center;text-align:center;cursor:pointer;border:2px dashed var(--prune);color:var(--soft);font-weight:600}
 .ans.show{background:var(--hl);color:var(--hlink);border:0;text-align:left;justify-content:flex-start;font-weight:500}
 .ans.init{letter-spacing:.04em;font-weight:700;color:var(--ink);border-style:solid}
@@ -289,10 +290,10 @@ function renderCard() {
   const scDone = !G && S.what.startsWith("s") && p.every(known);
   const cue = e.cue ? `${tag(e.cue.n)} : ${fmt(e.cue.x)}` : `<i>Début de la pièce</i>`;
   const d = e.cdid.length ? `<span class="d">${e.cdid.map(fmt).join(" ")}</span>` : "";
-  const ans = shown ? `<div class="ans show" id="ans">${fmt(e.x)}</div>`
-    : how === "lettres" ? `<div class="ans init" id="ans">${esc(initials(e.x))}</div>`
+  const ans = shown ? `<div class="ans show" id="ans"><span>${fmt(e.x)}</span></div>`
+    : how === "lettres" ? `<div class="ans init" id="ans"><span>${esc(initials(e.x))}</span></div>`
     : how === "trous" ? `<div class="ans init" id="ans" style="font-weight:500;text-align:left;justify-content:flex-start"><span style="line-height:1.9">${holes(e.x, lvl)}</span></div>`
-    : `<div class="ans" id="ans">Dis ta réplique à voix haute,<br>puis touche ici</div>`;
+    : `<div class="ans" id="ans"><span>Dis ta réplique à voix haute,<br>puis touche ici</span></div>`;
   const s = S.score[e.k], sc = SCENES[e.sc];
   const nextSc = +S.what.slice(1) + 1;
   document.getElementById("main").innerHTML = reviserPanel() + `
