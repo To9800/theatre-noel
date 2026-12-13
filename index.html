@@ -260,7 +260,7 @@ function renderCard() {
   const d = e.cdid.length ? `<span class="d">${e.cdid.map(fmt).join(" ")}</span>` : "";
   const ans = shown ? `<div class="ans show" id="ans">${fmt(e.x)}</div>`
     : S.how === "lettres" ? `<div class="ans init" id="ans">${esc(initials(e.x))}</div>`
-    : S.how === "trous" ? `<div class="ans init" id="ans" style="font-weight:500;text-align:left;justify-content:flex-start">${holes(e.x, S.lvl)}</div>`
+    : S.how === "trous" ? `<div class="ans init" id="ans" style="font-weight:500;text-align:left;justify-content:flex-start"><span style="line-height:1.9">${holes(e.x, S.lvl)}</span></div>`
     : `<div class="ans" id="ans">Dis ta réplique à voix haute,<br>puis touche ici</div>`;
   const s = S.score[e.k], sc = SCENES[e.sc];
   const nextSc = +S.what.slice(1) + 1;
