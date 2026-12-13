@@ -143,7 +143,7 @@ const SCENES = [
 { let s = 0; DATA.forEach(e => { const nx = SCENES[s + 1]; if (nx && e.x && e.x.startsWith(nx.at)) s++; e.sc = s; }); }
 SCENES.forEach((sc, i) => { sc.mine = mine.filter(e => e.sc === i); });
 const S = (() => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (_) { return {}; } })();
-S.score = S.score || {}; S.scope = HASCUT ? (S.scope || "all") : "all"; S.order = S.order || "ordre"; S.z = S.z || 1; S.cuesOnly = !!S.cuesOnly; S.what = S.what || "all"; S.how = S.how || "full"; S.lvl = S.lvl || 1;
+S.score = S.score || {}; S.scope = HASCUT ? (S.scope || "all") : "all"; S.order = S.order || "ordre"; S.z = S.z || 1; S.cuesOnly = !!S.cuesOnly; S.what = S.what || "all"; S.mode = S.mode || "guide"; S.g = S.g || { sc: 0, st: 0, ok: [] }; S.how = S.how || "full"; S.lvl = S.lvl || 1;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} };
 
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -158,7 +158,17 @@ const initials = s => s.replace(/\([^)]*\)/g, "").trim().split(/\s+/).map(w => {
 
 const known = e => S.score[e.k] && S.score[e.k].last === 1;
 const weak = e => S.score[e.k] && S.score[e.k].last === 0;
-const pool = () => mine.filter(e => S.what === "all" ? true : S.what === "weak" ? weak(e) : e.sc === +S.what.slice(1));
+const STG = ["Léger", "Moyen", "Tout"];
+function guideAdvance() {
+  const g = S.g;
+  while (g.sc < SCENES.length) {
+    const left = SCENES[g.sc].mine.filter(e => !g.ok.includes(e.k));
+    if (left.length) return;
+    g.ok = []; g.st++;
+    if (g.st > 2) { g.st = 0; g.sc++; }
+  }
+}
+const poolFree = () => mine.filter(e => S.what === "all" ? true : S.what === "weak" ? weak(e) : e.sc === +S.what.slice(1));
 const holes = (s, lvl) => { let i = 0; return esc(s.replace(/\([^)]*\)/g, "").trim()).split(/\s+/).map(w => {
   const word = /[\p{L}\p{N}]{2,}/u.test(w); if (!word) return w; i++;
   const hide = lvl === 3 || (lvl === 2 ? i % 3 !== 1 : i % 3 === 2);
@@ -211,10 +221,16 @@ function renderLecture() {
   document.getElementById("zp").onclick = () => { S.z = Math.min(1.6, +(S.z + .1).toFixed(2)); save(); render(); };
 }
 
+const pool = () => {
+  if (S.mode !== "guide") return poolFree();
+  guideAdvance();
+  if (S.g.sc < SCENES.length) return SCENES[S.g.sc].mine.filter(e => !S.g.ok.includes(e.k));
+  return mine.filter(weak);
+};
 function weight(e) { const s = S.score[e.k]; if (!s) return 3; return s.last === 1 ? 1 : 4 + Math.min(s.ko || 0, 4); }
 function nextCard() {
   const p = pool();
-  if (S.order === "ordre") {
+  if (S.order === "ordre" || S.mode === "guide") {
     const i = cur ? p.indexOf(cur) : -1;
     cur = p[(i + 1) % p.length];
   } else {
@@ -229,7 +245,15 @@ function reviserPanel() {
   const nW = mine.filter(weak).length;
   const sopt = SCENES.map((s, i) => `<option value="s${i}">Scène ${i + 1} · ${s.t} (${s.mine.filter(known).length}/${s.mine.length})</option>`).join("");
   const seg = (k, items) => `<div class="seg">${items.map(([v, l]) => `<button class="${String(S[k]) === String(v) ? "on" : ""}" data-set="${k}" data-v="${v}">${l}</button>`).join("")}</div>`;
-  return `<div class="panel">
+  const modeRow = `<div class="row"><span class="lab">Mode</span>${seg("mode", [["guide", "Guidé"], ["libre", "Libre"]])}</div>`;
+  if (S.mode === "guide") {
+    const g = S.g, sc = SCENES[g.sc];
+    const st = sc ? `<b>Scène ${g.sc + 1}/${SCENES.length} · ${sc.t}</b><br>Étape ${g.st + 1}/3 : trous ${STG[g.st].toLowerCase()} · ${g.ok.length}/${sc.mine.length} réussies`
+                  : `<b>Dernière ligne droite</b><br>Tes points faibles (${nW})`;
+    return `<div class="panel">${modeRow}<div class="row" style="font-size:14px;line-height:1.45">${st}</div>
+      <div class="row"><button class="link" id="greset" style="min-height:32px">Recommencer le parcours</button></div></div>`;
+  }
+  return `<div class="panel">${modeRow}
     <div class="row"><span class="lab">Quoi</span><select id="what" aria-label="Quoi réviser">
       <option value="all">Toute la pièce (${mine.filter(known).length}/${mine.length})</option>
       <option value="weak">Mes points faibles (${nW})</option>${sopt}</select></div>
@@ -239,7 +263,11 @@ function reviserPanel() {
   </div>`;
 }
 function bindPanel() {
-  const w = document.getElementById("what"); w.value = S.what;
+  const gr = document.getElementById("greset");
+  if (gr) { let armed = false; gr.onclick = () => { if (!armed) { armed = true; gr.textContent = "Touche encore pour confirmer"; return; } S.g = { sc: 0, st: 0, ok: [] }; save(); cur = null; render(); }; }
+  document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => {
+    const k = b.dataset.set; S[k] = k === "lvl" ? +b.dataset.v : b.dataset.v; save(); shown = false; cur = null; render(); });
+  const w = document.getElementById("what"); if (!w) return; w.value = S.what;
   w.onchange = () => { S.what = w.value; save(); cur = null; shown = false; render(); };
   document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => {
     const k = b.dataset.set; S[k] = k === "lvl" ? +b.dataset.v : b.dataset.v; save(); shown = false; render(); });
@@ -248,19 +276,22 @@ function renderCard() {
   const p = pool();
   const dock = document.getElementById("dock");
   if (!p.length) {
-    document.getElementById("main").innerHTML = reviserPanel() + `<div class="empty">${S.what === "weak"
+    document.getElementById("main").innerHTML = reviserPanel() + `<div class="empty">${S.mode === "guide"
+      ? "<b>Parcours terminé, bravo ! 🎭</b><br>Tu as fait les 5 scènes en 3 niveaux et il ne te reste aucun point faible. Continue avec « À 5 » pour jouer la pièce en entier."
+      : S.what === "weak"
       ? "Aucun point faible pour l'instant 🎉<br>Les répliques notées « Pas su » viendront se ranger ici."
       : "Aucune réplique ici."}</div>`;
     dock.style.display = "none"; bindPanel(); return;
   }
   if (!cur || !p.includes(cur)) { cur = null; nextCard(); }
   const e = cur;
-  const scDone = S.what.startsWith("s") && p.every(known);
+  const G = S.mode === "guide", how = G ? (S.g.sc < SCENES.length ? "trous" : "full") : S.how, lvl = G ? S.g.st + 1 : S.lvl;
+  const scDone = !G && S.what.startsWith("s") && p.every(known);
   const cue = e.cue ? `${tag(e.cue.n)} : ${fmt(e.cue.x)}` : `<i>Début de la pièce</i>`;
   const d = e.cdid.length ? `<span class="d">${e.cdid.map(fmt).join(" ")}</span>` : "";
   const ans = shown ? `<div class="ans show" id="ans">${fmt(e.x)}</div>`
-    : S.how === "lettres" ? `<div class="ans init" id="ans">${esc(initials(e.x))}</div>`
-    : S.how === "trous" ? `<div class="ans init" id="ans" style="font-weight:500;text-align:left;justify-content:flex-start"><span style="line-height:1.9">${holes(e.x, S.lvl)}</span></div>`
+    : how === "lettres" ? `<div class="ans init" id="ans">${esc(initials(e.x))}</div>`
+    : how === "trous" ? `<div class="ans init" id="ans" style="font-weight:500;text-align:left;justify-content:flex-start"><span style="line-height:1.9">${holes(e.x, lvl)}</span></div>`
     : `<div class="ans" id="ans">Dis ta réplique à voix haute,<br>puis touche ici</div>`;
   const s = S.score[e.k], sc = SCENES[e.sc];
   const nextSc = +S.what.slice(1) + 1;
@@ -285,7 +316,7 @@ function renderCard() {
   document.getElementById("ans").onclick = () => { if (!shown) reveal(); };
   if (!shown) document.getElementById("rev").onclick = reveal;
   else {
-    const mark = v => { const s = S.score[e.k] || (S.score[e.k] = { ok: 0, ko: 0 }); v ? s.ok++ : s.ko++; s.last = v ? 1 : 0; save(); nextCard(); render(); };
+    const mark = v => { const s = S.score[e.k] || (S.score[e.k] = { ok: 0, ko: 0 }); v ? s.ok++ : s.ko++; s.last = v ? 1 : 0; if (v && S.mode === "guide" && S.g.sc < SCENES.length && !S.g.ok.includes(e.k)) S.g.ok.push(e.k); save(); nextCard(); render(); };
     document.getElementById("ok").onclick = () => mark(true);
     document.getElementById("ko").onclick = () => mark(false);
   }
