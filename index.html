@@ -355,7 +355,7 @@ const score = v => (/natural|neural|online|premium|enhanced/i.test(v.name) ? 3 :
 const loadVoices = () => { try { frVoices = speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)).sort((a, b) => score(b) - score(a)); } catch (_) {} };
 if (TTS) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 const R = { pos: 0, segs: [], si: 0, started: false, done: false, playing: false, waiting: false, judge: false, reveal: false, token: 0, speaking: false, tally: { ok: 0, near: 0, ko: 0 } };
-S.readDid = S.readDid ?? false; S.speed = S.speed || 1.5;
+S.readDid = S.readDid ?? false; S.rate = S.rate ?? true; S.speed = S.speed || 1.5;
 S.humans = (Array.isArray(S.humans) ? S.humans : []).filter((n, i, a) => ROLES.includes(n) && n !== ME && a.indexOf(n) === i);
 S.nb = Math.min(5, Math.max(1 + S.humans.length, +S.nb || 1)); S.rScope = S.rScope || "all"; S.rFrom = +S.rFrom || 0;
 const isHuman = n => n === ME || S.humans.includes(n);
@@ -463,6 +463,7 @@ function renderRepet() {
         <div class="row"><span class="lab">Quoi</span></div><div class="opts">${scopes}</div>
         ${S.rScope === "weak" ? `<p class="hintx">Rejoue seulement les passages où tu as raté ou presque, avec les deux répliques qui précèdent.</p>`
           : `<div class="row"><span class="lab">Départ</span><select id="rfrom" aria-label="Point de départ">${fromOpts}</select></div>`}
+        <div class="row"><button class="link" id="rzero" style="min-height:32px">Remettre mes notes à zéro</button></div>
       </div>`;
 
   const speeds = [1, 1.25, 1.5, 1.75];
@@ -470,6 +471,7 @@ function renderRepet() {
     ${setup}
     <div class="opts">
       <button class="chip ${S.readDid ? "on" : ""}" id="rdid">Lire les didascalies</button>
+      <button class="chip ${S.rate ? "on" : ""}" id="rrate">Noter mes répliques</button>
       ${speeds.map(s => `<button class="chip ${S.speed === s ? "on" : ""}" data-speed="${s}">×${String(s).replace(".", ",")}</button>`).join("")}
     </div>
     ${TTS ? "" : `<p class="warn">Ce navigateur ne sait pas lire à voix haute : les répliques défileront en texte seulement. Ouvre la page dans Chrome.</p>`}
@@ -485,6 +487,9 @@ function renderRepet() {
   document.querySelectorAll("[data-rs]").forEach(b => b.onclick = () => { S.rScope = b.dataset.rs; S.rFrom = 0; save(); resetRun(); renderRepet(); });
   const rf = document.getElementById("rfrom");
   if (rf) { rf.value = S.rFrom; rf.onchange = () => { S.rFrom = +rf.value; save(); resetRun(); renderRepet(); }; }
+  document.getElementById("rrate").onclick = () => { S.rate = !S.rate; save(); renderRepet(); };
+  const rz = document.getElementById("rzero");
+  if (rz) { let armed = false; rz.onclick = () => { if (!armed) { armed = true; rz.textContent = "Touche encore pour confirmer"; return; } S.score = {}; S.g = { sc: 0, st: 0, ok: [] }; save(); progress(); renderRepet(); }; }
   document.getElementById("rdid").onclick = () => { S.readDid = !S.readDid; save(); renderRepet(); };
   document.querySelectorAll("[data-speed]").forEach(b => b.onclick = () => { S.speed = +b.dataset.speed; save(); renderRepet(); });
 
@@ -493,7 +498,7 @@ function renderRepet() {
     if (fresh) { const segs = buildSegs(); if (!segs.length) return; Object.assign(R, { segs, si: 0, pos: segs[0][0], done: false, started: true, tally: { ok: 0, near: 0, ko: 0 } }); }
     R.playing = true; R.waiting = false; step();
   };
-  if (R.waiting && R.judge && mineNow) {
+  if (R.waiting && R.judge && mineNow && S.rate) {
     dock.innerHTML = `<button class="b-ko" id="j0">Raté</button><button class="b-near" id="j1">Presque</button><button class="b-ok" id="j2">Parfait</button>`;
     const judge = v => {
       const s = S.score[e.k] || (S.score[e.k] = { ok: 0, ko: 0 });
