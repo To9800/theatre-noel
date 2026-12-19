@@ -93,6 +93,18 @@ select{font:16px Inter,sans-serif;min-height:44px;border-radius:10px;border:1.5p
 .hint{font-weight:700;letter-spacing:.05em}
 .now.end{text-align:center;font:700 28px Fraunces,Georgia,serif;font-style:normal;color:var(--ink)}
 .now.end .sum{display:block;font:600 16px Inter,sans-serif;margin-top:8px;color:var(--soft)}
+.chip.pl{border-color:var(--c)}.chip.pl.on{background:var(--c);border-color:var(--c);color:#fff}
+.chip:disabled{opacity:.4;cursor:default}
+.chip small{font-weight:600;opacity:.85}
+.status{font-size:13px;font-weight:600;color:var(--soft);margin:0 0 8px}
+.panel .opts{margin:0}
+.panel .hintx{font-size:13px;color:var(--soft);margin:0}
+.chip.pl{border-color:var(--c)}.chip.pl.on{background:var(--c);border-color:var(--c);color:#fff}
+.chip:disabled{opacity:.4;cursor:default}
+.chip small{font-weight:600;opacity:.85}
+.status{font-size:13px;font-weight:600;color:var(--soft);margin:0 0 8px}
+.panel .opts{margin:0}
+.panel .hintx{font-size:13px;color:var(--soft);margin:0}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}.speak{animation:none}}
 </style>
 </head>
@@ -342,14 +354,33 @@ let frVoices = [];
 const score = v => (/natural|neural|online|premium|enhanced/i.test(v.name) ? 3 : 0) + (/google/i.test(v.name) ? 2 : 0) + (/fr-FR/i.test(v.lang) ? 1 : 0);
 const loadVoices = () => { try { frVoices = speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)).sort((a, b) => score(b) - score(a)); } catch (_) {} };
 if (TTS) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-const R = { pos: 0, playing: false, waiting: false, judge: false, reveal: false, token: 0, speaking: false, tally: { ok: 0, near: 0, ko: 0 } };
-S.readDid = S.readDid ?? false; S.rStart = S.rStart || "0"; S.speed = S.speed || 1.5;
-const startIdx = () => {
-  if (S.rStart === "p2") return DATA.findIndex(e => e.t === "sep") + 1;
-  if (/^s\d$/.test(S.rStart)) return Math.max(0, DATA.findIndex(e => e.sc === +S.rStart.slice(1)));
-  if (S.rStart.startsWith("k")) { const k = +S.rStart.slice(1); const i = DATA.indexOf(mine[k - 1]); let j = i - 1; while (j > 0 && DATA[j].t !== "rep") j--; return Math.max(0, j); }
-  return 0;
-};
+const R = { pos: 0, segs: [], si: 0, started: false, done: false, playing: false, waiting: false, judge: false, reveal: false, token: 0, speaking: false, tally: { ok: 0, near: 0, ko: 0 } };
+S.readDid = S.readDid ?? false; S.speed = S.speed || 1.5;
+S.humans = (Array.isArray(S.humans) ? S.humans : []).filter((n, i, a) => ROLES.includes(n) && n !== ME && a.indexOf(n) === i);
+S.nb = Math.min(5, Math.max(1 + S.humans.length, +S.nb || 1)); S.rScope = S.rScope || "all"; S.rFrom = +S.rFrom || 0;
+const isHuman = n => n === ME || S.humans.includes(n);
+const sceneRange = i => { let a = -1, b = -1; DATA.forEach((e, j) => { if (e.sc === i) { if (a < 0) a = j; b = j; } }); return [a, b]; };
+const cueStart = i => { let j = i - 1; while (j > 0 && DATA[j].t !== "rep") j--; return Math.max(0, j); };
+const scopePool = () => /^s\d+$/.test(S.rScope) ? mine.filter(m => m.sc === +S.rScope.slice(1)) : mine;
+// passages de la répétition : une plage [début, fin] ou, pour « Mes ratés », une plage par réplique à retravailler
+function buildSegs() {
+  if (S.rScope === "weak") {
+    const segs = [];
+    mine.filter(weak).forEach(m => {
+      const i = DATA.indexOf(m); let j = i - 1, n = 0;
+      while (j >= 0 && DATA[j].sc === m.sc) { if (DATA[j].t === "rep" && ++n === 2) break; j--; }
+      if (j < 0 || DATA[j].sc !== m.sc) j++;
+      const last = segs[segs.length - 1];
+      if (last && j <= last[1] + 1) last[1] = i; else segs.push([j, i]);
+    });
+    return segs;
+  }
+  let [a, b] = /^s\d+$/.test(S.rScope) ? sceneRange(+S.rScope.slice(1)) : [0, DATA.length - 1];
+  const m = S.rFrom && scopePool().find(x => x.k === S.rFrom);
+  if (m) a = Math.max(a, cueStart(DATA.indexOf(m)));
+  return [[a, b]];
+}
+function resetRun() { stopSpeech(); Object.assign(R, { playing: false, waiting: false, judge: false, reveal: false, started: false, done: false, pos: 0, si: 0, segs: [] }); }
 const speakText = s => s.replace(/\([^)]*\)/g, " ").replace(/[«»"]/g, "").replace(/\s+/g, " ").trim();
 function say(text, who, done) {
   const tk = ++R.token;
@@ -374,10 +405,13 @@ function say(text, who, done) {
 }
 function step() {
   if (!R.playing || view !== "repetition") return;
+  while (R.pos > R.segs[R.si][1]) {
+    if (R.si + 1 >= R.segs.length) { R.playing = false; R.done = true; renderRepet(); return; }
+    R.si++; R.pos = R.segs[R.si][0];
+  }
   const e = DATA[R.pos];
-  if (!e) { R.playing = false; renderRepet(); return; }
   if (e.t === "sep") { R.pos++; return step(); }
-  if (e.t === "rep" && e.n === ME) { R.waiting = true; R.judge = false; R.reveal = false; renderRepet(); return; }
+  if (e.t === "rep" && isHuman(e.n)) { R.waiting = true; R.judge = false; R.reveal = false; renderRepet(); return; }
   if (e.t === "did" && !S.readDid) { renderRepet(); const tk = ++R.token; setTimeout(() => { if (tk === R.token) { R.pos++; step(); } }, 1100 / S.speed); return; }
   say(e.x, e.t === "did" ? "_" : e.n, () => { R.pos++; step(); });
   renderRepet();
@@ -385,38 +419,81 @@ function step() {
 function stopSpeech() { R.token++; R.speaking = false; try { TTS && speechSynthesis.cancel(); } catch (_) {} }
 
 function renderRepet() {
-  const e = DATA[R.pos];
+  const nW = mine.filter(weak).length;
+  if (S.rScope === "weak" && !nW && !R.started) S.rScope = "all";
+  const e = R.done || !R.started ? null : DATA[R.pos];
+  const lo = R.segs[R.si] ? R.segs[R.si][0] : 0;
   const past = [];
-  for (let i = R.pos - 1; i >= 0 && past.length < 3; i--) {
+  if (R.started) for (let i = R.pos - 1; i >= lo && past.length < 3; i--) {
     const p = DATA[i]; if (p.t === "sep") continue;
     past.unshift(p.t === "did" ? `<p class="past"><i>${fmt(p.x)}</i></p>` : `<p class="past">${tag(p.n)} : ${fmt(p.x)}</p>`);
   }
   const T = R.tally, tot = T.ok + T.near + T.ko;
+  const mineNow = e && e.t === "rep" && e.n === ME, friend = e && e.t === "rep" && e.n !== ME && isHuman(e.n);
+  const endTxt = S.rScope === "weak" ? "Passages revus ! 🎭" : /^s/.test(S.rScope) ? "Fin de la scène ! 🎭" : "Rideau ! 🎭";
   let now = "";
-  if (!e) now = `<div class="now did end">Rideau ! 🎭<br><span class="sum">${tot ? `${T.ok} parfaites · ${T.near} presque · ${T.ko} ratées` : "Fin de la pièce."}</span></div>`;
+  if (R.done) now = `<div class="now did end">${endTxt}<br><span class="sum">${tot ? `${T.ok} parfaites · ${T.near} presque · ${T.ko} ratées` : "Fin du passage."}</span></div>`;
+  else if (!e) now = "";
   else if (e.t === "did") now = `<div class="now did">${fmt(e.x)}</div>`;
-  else if (e.n === ME && R.judge) now = `<div class="now mine big"><span class="who">TA RÉPLIQUE ${e.k} · c'était ça ?</span>${fmt(e.x)}</div>`;
-  else if (e.n === ME) now = `<div class="now mine"><span class="who">À TOI · réplique ${e.k}</span>${R.reveal ? `<span class="hint">${esc(initials(e.x))}</span>` : `<span class="hidden">${fmt(e.x)}</span>`}</div>`;
+  else if (mineNow && R.judge) now = `<div class="now mine big"><span class="who">TA RÉPLIQUE ${e.k} · c'était ça ?</span>${fmt(e.x)}</div>`;
+  else if (mineNow) now = `<div class="now mine"><span class="who">À TOI · réplique ${e.k}</span>${R.reveal ? `<span class="hint">${esc(initials(e.x))}</span>` : `<span class="hidden">${fmt(e.x)}</span>`}</div>`;
+  else if (friend) now = `<div class="now ${R.judge ? "big" : ""}" style="border-left-color:${COL[e.n]}"><span class="who" style="color:${COL[e.n]}">${R.judge ? `${e.n.toUpperCase()} · c'était ça ?` : `À ${e.n.toUpperCase()}`}</span>${R.judge ? fmt(e.x) : R.reveal ? `<span class="hint">${esc(initials(e.x))}</span>` : `<span class="hidden">${fmt(e.x)}</span>`}</div>`;
   else now = `<div class="now" style="border-left-color:${COL[e.n]}"><span class="who" style="color:${COL[e.n]}">${R.speaking ? '<span class="speak"></span>' : ""}${e.n.toUpperCase()}</span>${fmt(e.x)}</div>`;
-  const opts = [`<option value="0">Depuis le début</option>`]
-    .concat(SCENES.slice(1).map((s, i) => `<option value="s${i + 1}">Scène ${i + 2} · ${s.t}</option>`))
-    .concat(mine.map(m => `<option value="k${m.k}">Avant ma réplique ${m.k} : ${esc(m.x.replace(/\([^)]*\)/g, "").slice(0, 28))}…</option>`)).join("");
+
+  // --- réglages (masqués pendant que ça tourne) ---
+  const running = R.playing || R.waiting;
+  const seg = (attr, cur, items) => `<div class="seg">${items.map(([v, l]) => `<button class="${String(cur) === String(v) ? "on" : ""}" data-${attr}="${v}">${l}</button>`).join("")}</div>`;
+  const wk = i => mine.filter(m => m.sc === i && weak(m)).length;
+  const scopes = [`<button class="chip ${S.rScope === "all" ? "on" : ""}" data-rs="all">Toute la pièce</button>`]
+    .concat(SCENES.map((sc, i) => `<button class="chip ${S.rScope === "s" + i ? "on" : ""}" data-rs="s${i}">${i + 1} · ${sc.t}${wk(i) ? ` <small>· ${wk(i)} ✗</small>` : ""}</button>`))
+    .concat(`<button class="chip ${S.rScope === "weak" ? "on" : ""}" data-rs="weak" ${nW ? "" : "disabled"}>Mes ratés <small>· ${nW}</small></button>`).join("");
+  const partners = ROLES.filter(n => n !== ME).map(n => `<button class="chip pl ${S.humans.includes(n) ? "on" : ""}" style="--c:${COL[n]}" data-pl="${n}">${n}</button>`).join("");
+  const app = ROLES.filter(n => !isHuman(n));
+  const missing = S.nb - 1 - S.humans.length;
+  const hint = S.nb === 1 ? `Tu joues seul : l'appli lit ${app.join(", ")}.`
+    : `À ${S.nb} : toi (${ME}) + ${S.humans.length ? S.humans.join(", ") : "…"}. ${missing > 0 ? `Choisis encore ${missing} partenaire${missing > 1 ? "s" : ""}. ` : ""}${app.length ? `L'appli lit ${app.join(", ")}.` : "L'appli ne lit personne : elle fait le souffleur."} Les répliques de vos personnages sont floutées.`;
+  const fromOpts = `<option value="0">${/^s/.test(S.rScope) ? "Début de la scène" : "Début de la pièce"}</option>` +
+    scopePool().map(m => `<option value="${m.k}">Avant ma réplique ${m.k} : ${esc(m.x.replace(/\([^)]*\)/g, "").trim().slice(0, 28))}…</option>`).join("");
+  const sc = e ? SCENES[e.sc] : null;
+  const setup = running
+    ? `<p class="status">${sc ? `Scène ${e.sc + 1} · ${sc.t}` : ""}${R.segs.length > 1 ? ` · passage ${R.si + 1}/${R.segs.length}` : ""} · ${S.nb === 1 ? "seul" : "à " + S.nb}</p>`
+    : `<div class="panel">
+        <div class="row"><span class="lab">Joueurs</span>${seg("nb", S.nb, [1, 2, 3, 4, 5].map(n => [n, n]))}</div>
+        <div class="opts">${partners}</div><p class="hintx">${hint}</p>
+        <div class="row"><span class="lab">Quoi</span></div><div class="opts">${scopes}</div>
+        ${S.rScope === "weak" ? `<p class="hintx">Rejoue seulement les passages où tu as raté ou presque, avec les deux répliques qui précèdent.</p>`
+          : `<div class="row"><span class="lab">Départ</span><select id="rfrom" aria-label="Point de départ">${fromOpts}</select></div>`}
+      </div>`;
+
   const speeds = [1, 1.25, 1.5, 1.75];
   document.getElementById("main").innerHTML = `
+    ${setup}
     <div class="opts">
-      <select id="rstart" aria-label="Point de départ">${opts}</select>
       <button class="chip ${S.readDid ? "on" : ""}" id="rdid">Lire les didascalies</button>
+      ${speeds.map(s => `<button class="chip ${S.speed === s ? "on" : ""}" data-speed="${s}">×${String(s).replace(".", ",")}</button>`).join("")}
     </div>
-    <div class="opts">${speeds.map(s => `<button class="chip ${S.speed === s ? "on" : ""}" data-speed="${s}">×${String(s).replace(".", ",")}</button>`).join("")}</div>
     ${TTS ? "" : `<p class="warn">Ce navigateur ne sait pas lire à voix haute : les répliques défileront en texte seulement. Ouvre la page dans Chrome.</p>`}
-    ${tot && e ? `<p class="past">Cette répétition : ${T.ok} ✓ · ${T.near} ≈ · ${T.ko} ✗</p>` : ""}
-    <div class="stage">${past.join("")}${R.playing || R.pos ? now : `<div class="now did">Choisis ton point de départ, pose le téléphone et touche « Lancer ». Les autres jouent leurs répliques, l'appli s'arrête quand c'est à toi.</div>`}</div>`;
-  const sel = document.getElementById("rstart"); sel.value = S.rStart;
-  sel.onchange = () => { S.rStart = sel.value; save(); stopSpeech(); R.playing = false; R.waiting = false; R.judge = false; R.pos = 0; renderRepet(); };
+    ${tot && !R.done ? `<p class="past">Cette répétition : ${T.ok} ✓ · ${T.near} ≈ · ${T.ko} ✗</p>` : ""}
+    <div class="stage">${past.join("")}${R.started ? now : `<div class="now did">Règle les joueurs et la scène, pose le téléphone et touche « Lancer ». L'appli joue les personnages que personne ne tient et s'arrête quand c'est à l'un de vous.</div>`}</div>`;
+
+  document.querySelectorAll("[data-nb]").forEach(b => b.onclick = () => {
+    S.nb = +b.dataset.nb; while (S.humans.length > S.nb - 1) S.humans.shift(); save(); resetRun(); renderRepet(); });
+  document.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => {
+    const n = b.dataset.pl, i = S.humans.indexOf(n);
+    if (i >= 0) S.humans.splice(i, 1); else S.humans.push(n);
+    S.nb = Math.max(S.nb, 1 + S.humans.length); save(); resetRun(); renderRepet(); });
+  document.querySelectorAll("[data-rs]").forEach(b => b.onclick = () => { S.rScope = b.dataset.rs; S.rFrom = 0; save(); resetRun(); renderRepet(); });
+  const rf = document.getElementById("rfrom");
+  if (rf) { rf.value = S.rFrom; rf.onchange = () => { S.rFrom = +rf.value; save(); resetRun(); renderRepet(); }; }
   document.getElementById("rdid").onclick = () => { S.readDid = !S.readDid; save(); renderRepet(); };
   document.querySelectorAll("[data-speed]").forEach(b => b.onclick = () => { S.speed = +b.dataset.speed; save(); renderRepet(); });
+
   const dock = document.getElementById("dock"); dock.style.display = "flex";
-  if (R.waiting && R.judge) {
+  const go = fresh => {
+    if (fresh) { const segs = buildSegs(); if (!segs.length) return; Object.assign(R, { segs, si: 0, pos: segs[0][0], done: false, started: true, tally: { ok: 0, near: 0, ko: 0 } }); }
+    R.playing = true; R.waiting = false; step();
+  };
+  if (R.waiting && R.judge && mineNow) {
     dock.innerHTML = `<button class="b-ko" id="j0">Raté</button><button class="b-near" id="j1">Presque</button><button class="b-ok" id="j2">Parfait</button>`;
     const judge = v => {
       const s = S.score[e.k] || (S.score[e.k] = { ok: 0, ko: 0 });
@@ -424,19 +501,24 @@ function renderRepet() {
       save(); progress(); R.waiting = false; R.judge = false; R.pos++; step();
     };
     [0, 1, 2].forEach(v => document.getElementById("j" + v).onclick = () => judge(v));
+  } else if (R.waiting && R.judge) {
+    dock.innerHTML = `<button class="b-go" id="rnxt">Suivant</button>`;
+    document.getElementById("rnxt").onclick = () => { R.waiting = false; R.judge = false; R.pos++; step(); };
   } else if (R.waiting) {
-    dock.innerHTML = `${R.reveal ? "" : `<button class="b-near" id="rrev">Un indice</button>`}<button class="b-ok" id="rnext">J'ai dit !</button>`;
+    dock.innerHTML = `${R.reveal ? "" : `<button class="b-near" id="rrev">Un indice</button>`}<button class="b-ok" id="rnext">${mineNow ? "J'ai dit !" : "Dit !"}</button>`;
     if (!R.reveal) document.getElementById("rrev").onclick = () => { R.reveal = true; renderRepet(); };
     document.getElementById("rnext").onclick = () => { R.judge = true; renderRepet(); };
   } else if (R.playing) {
     dock.innerHTML = `<button class="b-ko" id="rpause">Pause</button>`;
     document.getElementById("rpause").onclick = () => { stopSpeech(); R.playing = false; renderRepet(); };
+  } else if (R.done) {
+    dock.innerHTML = `<button class="b-ko" id="rre">Recommencer</button>${nW ? `<button class="b-near" id="rweak">Mes ratés (${nW})</button>` : ""}`;
+    document.getElementById("rre").onclick = () => go(true);
+    if (nW) document.getElementById("rweak").onclick = () => { S.rScope = "weak"; S.rFrom = 0; save(); go(true); };
   } else {
-    const started = R.pos > 0 && DATA[R.pos];
-    dock.innerHTML = `${started || !e ? `<button class="b-ko" id="rre">Recommencer</button>` : ""}${e ? `<button class="b-go" id="rgo">${started ? "Reprendre" : "Lancer"}</button>` : ""}`;
-    const go = from => { if (from !== undefined) { R.pos = from; R.tally = { ok: 0, near: 0, ko: 0 }; } R.playing = true; R.waiting = false; step(); };
-    if (e) document.getElementById("rgo").onclick = () => go(started ? undefined : startIdx());
-    if (started || !e) document.getElementById("rre").onclick = () => go(startIdx());
+    dock.innerHTML = `${R.started ? `<button class="b-ko" id="rre">Recommencer</button>` : ""}<button class="b-go" id="rgo">${R.started ? "Reprendre" : "Lancer"}</button>`;
+    document.getElementById("rgo").onclick = () => go(!R.started);
+    if (R.started) document.getElementById("rre").onclick = () => go(true);
   }
 }
 
